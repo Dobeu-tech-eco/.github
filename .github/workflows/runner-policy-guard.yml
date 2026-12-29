@@ -3,8 +3,8 @@ name: Runner policy guard
 # The shared check on which runners a repository's workflows may use. Other
 # repositories call it, pinned to a full commit SHA; see runner-policy/README.md.
 #
-# The script and the shared lists come from the commit of this file, never from
-# the repository being checked. Needs only `contents: read` and no secrets.
+# The script and the shared lists come from the commit of this file, not from the
+# repository being checked (a pull request here does run its own copy). Needs only `contents: read` and no secrets.
 on:
   workflow_call:
 
@@ -33,7 +33,7 @@ jobs:
           fi
           echo "uses=${WORKFLOW_REPOSITORY}/${WORKFLOW_FILE}@${WORKFLOW_SHA}" >> "${GITHUB_OUTPUT}"
 
-      # Full history so the base branch's policy can be read on pull requests.
+      # Full history so the default branch's policy can be read.
       - name: Checkout the repository to check
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -62,28 +62,32 @@ jobs:
             > "${RUNNER_TEMP}/rp-requirements.txt"
           python -m pip install --require-hashes --only-binary :all: -r "${RUNNER_TEMP}/rp-requirements.txt"
 
-      # A pull request is also compared with its base branch, so it cannot loosen
-      # what judges it. The shared lists change only in the guard's repository.
+      # Anything but the default branch itself is also compared with that branch,
+      # so it cannot loosen what judges it. Not with the pull request's base: its
+      # author picks that, and changing it does not run this again. The full
+      # refs/remotes name matters, because a tag called origin/main would win over
+      # the short one. The shared lists change only in the guard's repository.
       - name: Check runner policy
         env:
-          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GUARD_USES: ${{ steps.guard.outputs.uses }}
           IS_HOME: ${{ github.repository == job.workflow_repository }}
         run: |
           set -euo pipefail
           args=(repo --guard-uses "${GUARD_USES}")
-          add_base() { # option, path in the base branch, file to write
+          base="refs/remotes/origin/${DEFAULT_BRANCH}"
+          add_base() { # option, path in the default branch, file to write
             local entry
-            entry="$(git -C repo ls-tree "origin/${BASE_REF}" -- "$2")"
+            entry="$(git -C repo ls-tree "${base}" -- "$2")"
             if [ -z "${entry}" ]; then
-              echo "::notice::The base branch has no $2 yet; nothing to compare with."
+              echo "::notice::The default branch has no $2 yet; nothing to compare with."
               return
             fi
-            git -C repo show "origin/${BASE_REF}:$2" > "$3"
+            git -C repo show "${base}:$2" > "$3"
             args+=("$1" "$3")
           }
-          if [ -n "${BASE_REF}" ]; then
-            git -C repo rev-parse --verify --quiet "origin/${BASE_REF}^{commit}" > /dev/null
+          if [ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ]; then
+            git -C repo rev-parse --verify --quiet "${base}^{commit}" > /dev/null
             add_base --compare-base .github/runner-policy.json "${RUNNER_TEMP}/base-repo.json"
             if [ "${IS_HOME}" = "true" ]; then
               add_base --compare-base-org runner-policy/org-policy.json "${RUNNER_TEMP}/base-org.json"

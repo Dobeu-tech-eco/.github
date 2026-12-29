@@ -83,7 +83,7 @@ caller is judged only by its local callers; callers in other repositories are
 not seen. A trusted-event call to a workflow in another repository is not
 followed, so R9 does not see the runners it uses; that includes this guard's own
 hosted job in every repository that calls it. The guard also cannot tell that a
-pull request moved its own pin to an older version, or called another copy;
+pull request moved its own pin to an older or unmerged version, or called another copy;
 reviewing the caller workflow is what stops that. Whether a register reason or an
 approval is real is for the reviewer: this checks only that the fields are
 filled in. A callee's own write permissions are flagged even where the caller

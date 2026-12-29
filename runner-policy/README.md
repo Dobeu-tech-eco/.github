@@ -17,7 +17,8 @@ on self-hosted runners hold no credentials.
 ## Add it to a repository
 
 1. Add `.github/workflows/runner-policy.yml`. Replace `<commit>` with the full
-   40-character commit SHA of this repository's `main`. A branch or tag fails.
+   40-character SHA of a commit on this repository's `main`. A branch or tag
+   fails.
 
    ```yaml
    name: Runner policy
@@ -60,15 +61,19 @@ on self-hosted runners hold no credentials.
    }
    ```
 
-3. Run it before pushing, from a clone of this repository:
+3. Run it before pushing, from a clone of this repository at `<commit>`:
 
    ```bash
+   python3 -m pip install pyyaml==6.0.2
    python3 runner-policy/runner_policy.py ../example \
      --guard-uses "Dobeu-tech-eco/.github/.github/workflows/runner-policy-guard.yml@<commit>"
    ```
 
 An existing problem that cannot be fixed yet goes in `baseline` as
-`{"rule": "R2", "file": "...", "job": "..."}`. The baseline may only shrink.
+`{"rule": "R2", "file": "...", "job": "..."}`. The baseline may only shrink, but
+the first one has nothing to be compared with, so read it closely in review.
+
+Every branch is compared with the default branch, stacked pull requests included.
 
 ## Change the shared rules
 
@@ -76,6 +81,8 @@ Changes here reach a repository only when its pinned commit is updated.
 
 - Adding an approved group or label, or another allowance, fails the check on the
   pull request that does it. The owner decides whether to merge it anyway.
+- A pull request here is checked by its own copy of the script, so review changes
+  to `runner_policy.py` and the workflow closely.
 - `hosted_mode` is changed by hand, because the check cannot read billing. The
   owner merges that pull request.
 
@@ -107,9 +114,10 @@ fails once it expires.
 - Runner-group settings, which runners carry a label, or what a job does while it
   runs.
 - Whether a reason or an approval is real.
-- A pull request that removes the calling workflow, points it at another copy, or
-  moves its pin to an older commit. Review of `.github/workflows/` stops that, and
-  a required check stops a merge without it.
+- A pull request that removes the calling workflow, replaces it with a job of the
+  same name, points it at another copy, or moves its pin to an older commit or one
+  that was never on `main`. Review of `.github/workflows/` is what stops that. A
+  required check only stops a merge where no check of that name passed.
 
 ## Tests
 
