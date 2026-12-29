@@ -1,0 +1,92 @@
+name: Runner policy guard
+
+# The shared check on which runners a repository's workflows may use. Other
+# repositories call it, pinned to a full commit SHA; see runner-policy/README.md.
+#
+# The script and the shared lists come from the commit of this file, never from
+# the repository being checked. Needs only `contents: read` and no secrets.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Runner policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      # job.workflow_* describe this file, not the caller's workflow.
+      - name: Find the guard's own commit
+        id: guard
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_FILE: ${{ job.workflow_file_path }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${WORKFLOW_SHA}" =~ ^[0-9a-f]{40}$ ]] || [ -z "${WORKFLOW_REPOSITORY}" ]; then
+            echo "::error::GitHub did not say which commit this guard runs from."
+            exit 1
+          fi
+          echo "uses=${WORKFLOW_REPOSITORY}/${WORKFLOW_FILE}@${WORKFLOW_SHA}" >> "${GITHUB_OUTPUT}"
+
+      # Full history so the base branch's policy can be read on pull requests.
+      - name: Checkout the repository to check
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout the guard
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: guard
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # The hash is the cp312 manylinux x86_64 wheel, matching the Python above.
+      - name: Install PyYAML
+        run: |
+          set -euo pipefail
+          echo "pyyaml==6.0.2 --hash=sha256:80bab7bfc629882493af4aa31a4cfa43a4c57c83813253626916b8c7ada83476" \
+            > "${RUNNER_TEMP}/rp-requirements.txt"
+          python -m pip install --require-hashes --only-binary :all: -r "${RUNNER_TEMP}/rp-requirements.txt"
+
+      # A pull request is also compared with its base branch, so it cannot loosen
+      # what judges it. The shared lists change only in the guard's repository.
+      - name: Check runner policy
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          GUARD_USES: ${{ steps.guard.outputs.uses }}
+          IS_HOME: ${{ github.repository == job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          args=(repo --guard-uses "${GUARD_USES}")
+          add_base() { # option, path in the base branch, file to write
+            local entry
+            entry="$(git -C repo ls-tree "origin/${BASE_REF}" -- "$2")"
+            if [ -z "${entry}" ]; then
+              echo "::notice::The base branch has no $2 yet; nothing to compare with."
+              return
+            fi
+            git -C repo show "origin/${BASE_REF}:$2" > "$3"
+            args+=("$1" "$3")
+          }
+          if [ -n "${BASE_REF}" ]; then
+            git -C repo rev-parse --verify --quiet "origin/${BASE_REF}^{commit}" > /dev/null
+            add_base --compare-base .github/runner-policy.json "${RUNNER_TEMP}/base-repo.json"
+            if [ "${IS_HOME}" = "true" ]; then
+              add_base --compare-base-org runner-policy/org-policy.json "${RUNNER_TEMP}/base-org.json"
+            fi
+          fi
+          python -I guard/runner-policy/runner_policy.py "${args[@]}"
