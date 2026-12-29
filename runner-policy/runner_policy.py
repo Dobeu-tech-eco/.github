@@ -139,7 +139,18 @@ BUILTIN_LABELS = {"self-hosted", "linux", "windows", "macos", "x64", "x86", "arm
 Context = namedtuple("Context", "events untrusted loose_push passed_secrets caller_writes")
 
 # A ${{ }} expression; quoted strings may themselves contain "}}".
-EXPRESSION = re.compile(r"\$\{\{((?:'(?:[^']|'')*'|(?!\}\}).)*)\}\}", re.DOTALL)
+# The three alternatives are mutually exclusive, so each character of the
+# body is consumed in exactly one way and matching stays linear: a quote
+# either opens a quoted string (an atomic group, so a string once scanned is
+# never re-sliced), or is a lone quote that cannot open a string (the
+# lookahead fails exactly where a string starts), and any other character is
+# consumed singly and never starts the closing "}}". The previous pattern
+# let a run of quotes be partitioned between the string and character
+# alternatives in exponentially many ways (CodeQL py/redos). Atomic groups
+# need Python 3.11+; CI pins 3.12.
+EXPRESSION = re.compile(
+    r"\$\{\{((?:(?>'(?:[^']|'')*')|'(?!(?:[^']|'')*')|(?!\}\})[^'])*)\}\}",
+    re.DOTALL)
 
 BOOL_TAG = "tag:yaml.org,2002:bool"
 # YAML 1.1 resolvers that YAML 1.2 does not have; BOOL_TAG is re-added narrower.
