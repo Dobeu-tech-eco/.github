@@ -1,0 +1,96 @@
+name: Runner policy guard
+
+# The shared check on which runners a repository's workflows may use. Other
+# repositories call it, pinned to a full commit SHA; see runner-policy/README.md.
+#
+# The script and the shared lists come from the commit of this file, not from the
+# repository being checked (a pull request here does run its own copy). Needs only `contents: read` and no secrets.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Runner policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      # job.workflow_* describe this file, not the caller's workflow.
+      - name: Find the guard's own commit
+        id: guard
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_FILE: ${{ job.workflow_file_path }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${WORKFLOW_SHA}" =~ ^[0-9a-f]{40}$ ]] || [ -z "${WORKFLOW_REPOSITORY}" ]; then
+            echo "::error::GitHub did not say which commit this guard runs from."
+            exit 1
+          fi
+          echo "uses=${WORKFLOW_REPOSITORY}/${WORKFLOW_FILE}@${WORKFLOW_SHA}" >> "${GITHUB_OUTPUT}"
+
+      # Full history so the default branch's policy can be read.
+      - name: Checkout the repository to check
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout the guard
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: guard
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # The hash is the cp312 manylinux x86_64 wheel, matching the Python above.
+      - name: Install PyYAML
+        run: |
+          set -euo pipefail
+          echo "pyyaml==6.0.2 --hash=sha256:80bab7bfc629882493af4aa31a4cfa43a4c57c83813253626916b8c7ada83476" \
+            > "${RUNNER_TEMP}/rp-requirements.txt"
+          python -m pip install --require-hashes --only-binary :all: -r "${RUNNER_TEMP}/rp-requirements.txt"
+
+      # Anything but the default branch itself is also compared with that branch,
+      # so it cannot loosen what judges it. Not with the pull request's base: its
+      # author picks that, and changing it does not run this again. The full
+      # refs/remotes name matters, because a tag called origin/main would win over
+      # the short one. The shared lists change only in the guard's repository.
+      - name: Check runner policy
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GUARD_USES: ${{ steps.guard.outputs.uses }}
+          IS_HOME: ${{ github.repository == job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          args=(repo --guard-uses "${GUARD_USES}")
+          base="refs/remotes/origin/${DEFAULT_BRANCH}"
+          add_base() { # option, path in the default branch, file to write
+            local entry
+            entry="$(git -C repo ls-tree "${base}" -- "$2")"
+            if [ -z "${entry}" ]; then
+              echo "::notice::The default branch has no $2 yet; nothing to compare with."
+              return
+            fi
+            git -C repo show "${base}:$2" > "$3"
+            args+=("$1" "$3")
+          }
+          if [ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ]; then
+            git -C repo rev-parse --verify --quiet "${base}^{commit}" > /dev/null
+            add_base --compare-base .github/runner-policy.json "${RUNNER_TEMP}/base-repo.json"
+            if [ "${IS_HOME}" = "true" ]; then
+              add_base --compare-base-org runner-policy/org-policy.json "${RUNNER_TEMP}/base-org.json"
+            fi
+          fi
+          python -I guard/runner-policy/runner_policy.py "${args[@]}"

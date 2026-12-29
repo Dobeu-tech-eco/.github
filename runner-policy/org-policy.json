@@ -1,0 +1,13 @@
+{
+  "_doc": "Shared lists for runner_policy.py. The rules are in that script; how to change this file is in README.md. No host names here: R1 and R8 already refuse any group or label that is not listed.",
+  "pr_ephemeral_groups": ["dobeu-pr-ephemeral"],
+  "trusted_groups": ["dobeu-trusted"],
+  "persistent_labels": ["rr-gha"],
+  "persistent_groups": ["default"],
+  "host_name_patterns": [],
+  "hosted_label_patterns": ["^ubuntu-", "^windows-", "^macos-"],
+  "allowed_external_workflows": [],
+  "approved_runner_labels": ["rr-gha"],
+  "hosted_mode": "metered",
+  "hosted_mode_decision": "2026-12-22: hosted runners are allowed while the included Actions credits last"
+}

@@ -1,0 +1,24 @@
+{
+  "_doc": "This repository's part of the runner policy: its baseline, hosted-job register and exceptions. The shared lists are in runner-policy/org-policy.json.",
+  "repo": "Dobeu-tech-eco/.github",
+  "baseline": [],
+  "hosted_jobs": [
+    {
+      "repo": "Dobeu-tech-eco/.github",
+      "file": ".github/workflows/runner-policy-guard.yml",
+      "job": "guard",
+      "owner": "Jeremy",
+      "reason": "The shared check reads pull request code, so it cannot run on a persistent self-hosted runner (R2)",
+      "approved": "Jeremy, 2026-12-29 (build the shared runner check)"
+    },
+    {
+      "repo": "Dobeu-tech-eco/.github",
+      "file": ".github/workflows/runner-policy.yml",
+      "job": "tests",
+      "owner": "Jeremy",
+      "reason": "Runs the check's own tests on pull request code, so it cannot run on a persistent self-hosted runner (R2)",
+      "approved": "Jeremy, 2026-12-29 (build the shared runner check)"
+    }
+  ],
+  "hosted_exceptions": []
+}
