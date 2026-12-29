@@ -191,6 +191,27 @@ class RuleTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertEqual(rules(wf("pull_request", EPHEMERAL, extra=step_env(bad))), [("R3", "j")])
 
+    def test_expression_regex_bodies(self):
+        cases = {
+            "${{ secrets.API_KEY }}": [" secrets.API_KEY "],
+            "x ${{ 'a}}b' }} ${{ secrets.K }}": [" 'a}}b' ", " secrets.K "],
+            "${{ 'a''b' }}": [" 'a''b' "],
+            "${{ 'a' 'b' }}": [" 'a' 'b' "],
+            "${{ '' }}": [" '' "],
+            "${{ 'unterminated }}": [" 'unterminated "],
+            "no expression at all": [],
+        }
+        for text, bodies in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(rp.EXPRESSION.findall(text), bodies)
+
+    def test_expression_regex_is_linear_on_quote_runs(self):
+        # Regression test for CodeQL py/redos: these inputs made the old
+        # pattern backtrack exponentially. They must simply find nothing.
+        for text in ("${{ " + "'" * 300, "${{ " + "'a''" * 150, "${{{{" + "'" * 300):
+            with self.subTest(text=text[:12]):
+                self.assertEqual(rp.EXPRESSION.findall(text), [])
+
     def test_r3_workflow_level_env_secret(self):
         text = ("on: pull_request\npermissions: {}\nenv:\n  K: ${{ secrets.API_KEY }}\n"
                 "jobs:\n  j:\n    runs-on: " + EPHEMERAL + "\n    steps:\n      - run: echo\n")
